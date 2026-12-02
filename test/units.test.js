@@ -26,6 +26,44 @@ test("splitMessage: Tibetan splits at the shad; code blocks are re-fenced", () =
     assert.ok(splitMessage(code, 300).every((p) => p.startsWith("```js") && p.endsWith("```")));
 });
 
+test("splitMessage: no punctuation lost at the start of a line or after a stop", () => {
+    const cases = [
+        ["Wait . . . what happened next was strange. Then it ended.", 30],
+        [".NET is a framework. It runs on Linux too. And on Windows.", 25],
+        ['He said "Stop!" ... and left. Then nothing.', 20],
+        ["༄༅། །བཀྲ་ཤིས་བདེ་ལེགས། །ཁྱེད་རང་སྐུ་གཟུགས་བདེ་པོ་ཡིན་པས། །ང་བདེ་པོ་ཡིན།", 30],
+    ];
+    for (const [text, max] of cases) {
+        const parts = splitMessage(text, max);
+        assert.ok(parts.length > 1 && parts.every((p) => p.length <= max), text);
+        assert.equal(squash(parts.join("")), squash(text));
+    }
+});
+
+test("splitMessage: split code keeps its indentation and blank lines", () => {
+    const body = Array.from({ length: 12 }, (_, i) => `def f${i}(x):\n    if x:\n        return ${i}\n    return 0\n`).join("\n");
+    const parts = splitMessage("```python\n" + body + "```", 200);
+    assert.ok(parts.length > 1 && parts.every((p) => p.length <= 200 && p.startsWith("```python\n") && p.endsWith("\n```")));
+    const code = parts.map((p) => p.slice("```python\n".length, -"\n```".length));
+    assert.ok(code[0].startsWith("def f0(x):\n    if x:\n        return 0\n    return 0\n\ndef f1(x):"));
+    const lines = (s) => s.split("\n").filter((l) => l.trim());
+    assert.deepEqual(lines(code.join("\n")), lines(body));
+});
+
+test("splitMessage: nested lists keep their nesting; a part starting inside one is dedented", () => {
+    const list = Array.from({ length: 4 }, (_, i) => `- item ${i}\n  - detail ${i}a\n  - detail ${i}b`).join("\n");
+    const parts = splitMessage(list, 40);
+    assert.deepEqual(parts, [
+        "- item 0\n  - detail 0a\n  - detail 0b",
+        "- item 1\n  - detail 1a\n  - detail 1b",
+        "- item 2\n  - detail 2a\n  - detail 2b",
+        "- item 3\n  - detail 3a\n  - detail 3b",
+    ]);
+    // Indented 4+ spaces at the start of a message would render as code.
+    const deep = "- top\n  - middle " + "x".repeat(20) + "\n    - deep one\n      - deeper\n    - deep two";
+    assert.deepEqual(splitMessage(deep, 50), ["- top\n  - middle " + "x".repeat(20), "- deep one\n  - deeper\n- deep two"]);
+});
+
 test("weightedLength counts CJK as 3 (voxtral-tts limit)", () => {
     assert.equal(weightedLength("ab中"), 5);
     assert.ok(splitMessage("这是一个句子。".repeat(400), 2000, weightedLength).every((p) => weightedLength(p) <= 2000));

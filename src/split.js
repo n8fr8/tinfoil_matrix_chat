@@ -30,7 +30,7 @@ export function splitMessage(text, max, len = (s) => s.length) {
         if (len(block) <= max) pieces.push(block);
         else pieces.push(...splitBlock(block, max, len));
     }
-    return pack(pieces, max, len, "\n\n");
+    return pack(pieces, max, len, "\n\n").map(dedent);
 }
 
 // Paragraphs, with each fenced code block kept as one block.
@@ -76,15 +76,29 @@ function splitBlock(block, max, len) {
     return pack(splitLines(block, max, len), max, len, "\n");
 }
 
+// A message that starts inside a nested list would begin with an indented
+// line, which renders as a code block; take that indentation off every line.
+function dedent(part) {
+    const indent = part.match(/^[ \t]*/)[0].length;
+    if (!indent) return part;
+    const re = new RegExp(`^[ \\t]{0,${indent}}`);
+    return part
+        .split("\n")
+        .map((line) => line.replace(re, ""))
+        .join("\n");
+}
+
 function splitLines(text, max, len) {
     return text.split("\n").flatMap((line) => (len(line) <= max ? [line] : splitSentences(line, max, len)));
 }
 
 function splitSentences(line, max, len) {
     // Sentence ends: . ! ? and CJK/Tibetan full stops, followed by a space (or not, for CJK).
-    const sentences = line.match(/[^.!?。！？།]+(?:[.!?。！？]+["')\]]*\s*|།+\s*|$)/gu) || [line];
+    // The text before a stop may be empty, so every character is kept: a line
+    // starting with "..." or ".NET", or the second shad of "། །".
+    const sentences = line.match(/[^.!?。！？།]*(?:[.!?。！？།]+["')\]]*\s*|$)/gu) || [line];
     const parts = sentences.flatMap((s) => (len(s) <= max ? [s] : splitWords(s, max, len)));
-    return pack(parts, max, len, "", false);
+    return pack(parts, max, len, "");
 }
 
 function splitWords(text, max, len) {
@@ -121,20 +135,22 @@ function hardSplit(text, max, len) {
     return out;
 }
 
-// Greedily joins pieces into chunks that fit.
-function pack(pieces, max, len, sep, trim = true) {
+// Greedily joins pieces into chunks that fit. Pieces are joined as they are:
+// indentation and blank lines matter in code and nested lists. Only blank
+// pieces at the start of a chunk and trailing whitespace are dropped.
+function pack(pieces, max, len, sep) {
     const out = [];
     let cur = "";
     for (const piece of pieces) {
-        const p = trim ? piece.trim() : piece;
-        if (!p.trim()) continue;
-        if (!cur) cur = p;
-        else if (len(cur + sep + p) <= max) cur += sep + p;
-        else {
-            out.push(cur.trim());
-            cur = p;
+        if (!cur) {
+            if (piece.trim()) cur = piece;
+        } else if (len(cur + sep + piece) <= max) {
+            cur += sep + piece;
+        } else {
+            out.push(cur.trimEnd());
+            cur = piece.trim() ? piece : "";
         }
     }
-    if (cur.trim()) out.push(cur.trim());
+    if (cur) out.push(cur.trimEnd());
     return out;
 }
