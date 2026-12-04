@@ -96,6 +96,20 @@ test("room memory: tools, encrypted save, reload, export, wrong key", async () =
     assert.throws(() => cleanPath("a/../b"));
 });
 
+test("room memory: a near-full wiki can still update a page in place", async () => {
+    const wiki = new Wiki();
+    const maxBytes = 64 * 1024;
+    const page = "x".repeat(30 * 1024);
+    assert.match(await runWikiTool(wiki, "wiki_write", { path: "big.md", content: page }, { maxBytes }), /Created/);
+    // Replacing the 30 KB page with 31 KB leaves the wiki under 64 KB, so it must not count the old page too.
+    assert.match(await runWikiTool(wiki, "wiki_write", { path: "big.md", content: page + "y".repeat(1024) }, { maxBytes }), /Updated/);
+    assert.equal(wiki.files.get("big.md").length, 31 * 1024);
+    // Growing past the limit is still refused, and the page is left as it was.
+    assert.match(await runWikiTool(wiki, "wiki_write", { path: "big.md", content: "z".repeat(maxBytes) }, { maxBytes }), /full/);
+    assert.equal(wiki.files.get("big.md").length, 31 * 1024);
+    assert.match(await runWikiTool(wiki, "wiki_write", { path: "other.md", content: "w".repeat(40 * 1024) }, { maxBytes }), /full/);
+});
+
 test("topic prompts: every file in prompts/ parses", async () => {
     const prompts = await loadPrompts(new URL("../prompts", import.meta.url).pathname);
     assert.ok(prompts.length >= 4);
