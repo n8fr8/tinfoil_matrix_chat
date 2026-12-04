@@ -285,7 +285,9 @@ export async function runWikiTool(wiki, name, args, { maxBytes = 20 * 1024 * 102
                 if (path.startsWith("raw/")) return "raw/ holds original sources and can't be edited; use wiki_save_source for new ones.";
                 const content = String(args.content ?? "");
                 if (Buffer.byteLength(content) > MAX_PAGE_BYTES) return `Page too large (max ${MAX_PAGE_BYTES / 1024} KB); split it into several pages.`;
-                if (wiki.bytes + Buffer.byteLength(content) > maxBytes) return "The wiki is full; nothing was written.";
+                // A rewrite replaces the old page, so only the growth counts toward the limit.
+                const oldBytes = wiki.files.get(path)?.length ?? 0;
+                if (wiki.bytes - oldBytes + Buffer.byteLength(content) > maxBytes) return "The wiki is full; nothing was written.";
                 await wiki.ensureSeeded();
                 const existed = wiki.files.has(path);
                 wiki.put(path, content);
